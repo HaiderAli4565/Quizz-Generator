@@ -6,9 +6,11 @@ from groq import Groq
 
 load_dotenv()
 
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+
 st.set_page_config(page_title="AI Quiz Generator", page_icon="🧠", layout="centered")
 st.title("🧠 AI Quiz Generator")
-st.caption("Powered by Groq free-tier models")
+st.caption(f"Powered by Groq (`{DEFAULT_MODEL}`)")
 
 # Sidebar configuration
 with st.sidebar:
@@ -16,13 +18,14 @@ with st.sidebar:
     api_key = os.getenv("GROQ_API_KEY") or st.text_input(
         "Groq API Key",
         type="password",
-        help="Get a free API key at console.groq.com",
+        help="Get an API key at console.groq.com",
     )
     model = st.selectbox(
-        "Model (Free Tier)",
+        "Model",
         options=[
-            "llama-3.1-8b-instant",
+            "openai/gpt-oss-120b",
             "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
         ],
         index=0,
     )
@@ -38,19 +41,8 @@ topic = st.text_input(
 def generate_quiz(client: Groq, model_name: str, quiz_topic: str, level: str, count: int) -> list[dict]:
     prompt = f"""Generate a {count}-question multiple-choice quiz on "{quiz_topic}" at a "{level}" difficulty level.
 
-Return ONLY valid JSON matching this exact structure (no markdown fences, no extra text):
-{{
-  "questions": [
-    {{
-      "question": "Question text here?",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "answer": "Option A",
-      "explanation": "Brief explanation of why this option is correct."
-    }}
-  ]
-}}
-
 Rules:
+- Return ONLY valid JSON matching the schema.
 - Each item must have exactly 4 distinct options in "options".
 - "answer" must match one of the strings in "options" character-for-character.
 """
@@ -62,7 +54,39 @@ Rules:
             {"role": "user", "content": prompt},
         ],
         temperature=0.4,
-        response_format={"type": "json_object"},
+        response_format={
+            "type": "json_schema",
+            "json_schema": {
+                "name": "quiz_response",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "questions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "question": {"type": "string"},
+                                    "options": {
+                                        "type": "array",
+                                        "items": {"type": "string"},
+                                        "minItems": 4,
+                                        "maxItems": 4,
+                                    },
+                                    "answer": {"type": "string"},
+                                    "explanation": {"type": "string"},
+                                },
+                                "required": ["question", "options", "answer", "explanation"],
+                                "additionalProperties": False,
+                            },
+                        }
+                    },
+                    "required": ["questions"],
+                    "additionalProperties": False,
+                },
+            },
+        },
     )
 
     raw_content = response.choices[0].message.content or "{}"
